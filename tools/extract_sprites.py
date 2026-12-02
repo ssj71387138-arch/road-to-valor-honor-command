@@ -124,6 +124,7 @@ def process(name, src, box, sides, tl, tg, opts, outdir):
     # flatten the AI "texture noise" a bit before masking / output
     im = im.filter(ImageFilter.MedianFilter(3))
     arr = np.array(im)
+    raw = im
     bg = flood(arr, sides, tl, tg)
     fg = ~bg
     band = opts.get('band', 2) * SCALE  # frame lines hug the crop edge: clear a thin band
@@ -138,10 +139,14 @@ def process(name, src, box, sides, tl, tg, opts, outdir):
     alpha = Image.fromarray((fg * 255).astype(np.uint8))
     # eat the light halo left by the fill, then soften the edge
     alpha = alpha.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(0.8))
-    # colour: punchier, crisper
-    im = ImageEnhance.Color(im).enhance(1.18)
-    im = ImageEnhance.Contrast(im).enhance(1.06)
-    im = im.filter(ImageFilter.UnsharpMask(radius=2, percent=90, threshold=2))
+    # de-AI pass: flat cel-shaded look. Smooth gradients/noise, then reduce to a
+    # small palette, drop speckles with a mode filter, and punch up the colour.
+    im = im.filter(ImageFilter.GaussianBlur(0.9)).filter(ImageFilter.MedianFilter(5))
+    q = im.quantize(colors=opts.get('colors', 20), method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    q = q.filter(ImageFilter.ModeFilter(7))
+    im = q.convert('RGB')
+    im = ImageEnhance.Color(im).enhance(1.25)
+    im = ImageEnhance.Contrast(im).enhance(1.08)
     sprite = im.convert('RGBA'); sprite.putalpha(alpha)
     # uniform sticker outline so every sprite shares the UI's 4px outline language
     pad = 10
